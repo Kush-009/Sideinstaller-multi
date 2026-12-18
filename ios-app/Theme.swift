@@ -1,4 +1,25 @@
 import SwiftUI
+import Observation
+
+/// Appearance is independent of signing, accounts, and navigation state.
+enum MultiAppearance: String, CaseIterable, Identifiable {
+    case graphite, classic
+    var id: String { rawValue }
+    var label: String { self == .graphite ? "Multi Studio" : "Original Classic" }
+}
+
+@Observable
+final class MultiAppearanceStore {
+    static let shared = MultiAppearanceStore()
+    private static let key = "multi.appearance.v1"
+    var selection: MultiAppearance {
+        didSet { UserDefaults.standard.set(selection.rawValue, forKey: Self.key) }
+    }
+    private init() {
+        selection = UserDefaults.standard.string(forKey: Self.key)
+            .flatMap(MultiAppearance.init(rawValue:)) ?? .graphite
+    }
+}
 
 /// The app's shared visual language: a ramp of night blues, three blues
 /// with a job each, and the cards, buttons and headers every screen is
@@ -14,33 +35,49 @@ enum Theme {
 
     /// The page behind everything: a navy so deep it reads as black until a
     /// card sits on it.
-    static let page = Color(red: 5 / 255, green: 11 / 255, blue: 24 / 255)
+    static var page: Color {
+        MultiAppearanceStore.shared.selection == .classic ? Color(red: 5 / 255, green: 11 / 255, blue: 24 / 255) : Color(red: 13 / 255, green: 15 / 255, blue: 19 / 255)
+    }
     /// A card on the page.
-    static let card = Color(red: 13 / 255, green: 21 / 255, blue: 36 / 255)
+    static var card: Color {
+        MultiAppearanceStore.shared.selection == .classic ? Color(red: 13 / 255, green: 21 / 255, blue: 36 / 255) : Color(red: 23 / 255, green: 26 / 255, blue: 32 / 255)
+    }
     /// One step above a card: popups, which float over the dimmed app.
-    static let raised = Color(red: 20 / 255, green: 30 / 255, blue: 49 / 255)
+    static var raised: Color {
+        MultiAppearanceStore.shared.selection == .classic ? Color(red: 20 / 255, green: 30 / 255, blue: 49 / 255) : Color(red: 32 / 255, green: 36 / 255, blue: 43 / 255)
+    }
     /// The pale blue that controls and edges are drawn in, faintly, so they
     /// stay in the ramp's hue instead of greying it.
-    static let ice = Color(red: 185 / 255, green: 211 / 255, blue: 249 / 255)
+    static var ice: Color {
+        MultiAppearanceStore.shared.selection == .classic ? Color(red: 185 / 255, green: 211 / 255, blue: 249 / 255) : Color(red: 205 / 255, green: 217 / 255, blue: 233 / 255)
+    }
     /// A control's fill, a step up from whatever it sits on.
-    static let control = ice.opacity(0.07)
+    static var control: Color { ice.opacity(0.07) }
     /// The edge of a card or control.
-    static let hairline = ice.opacity(0.1)
+    static var hairline: Color { ice.opacity(0.1) }
     /// Captions, meta and quiet icons: a slate blue, at least 4.5:1 on a
     /// popup and more on a card.
-    static let muted = Color(red: 127 / 255, green: 141 / 255, blue: 165 / 255)
+    static var muted: Color {
+        MultiAppearanceStore.shared.selection == .classic ? Color(red: 127 / 255, green: 141 / 255, blue: 165 / 255) : Color(red: 153 / 255, green: 163 / 255, blue: 179 / 255)
+    }
 
     // MARK: Colour
 
     /// The deep blue of the logo art's patterns, and of the wash at the top
     /// of every page.
-    static let navy = Color(red: 9 / 255, green: 50 / 255, blue: 143 / 255)
+    static var navy: Color {
+        MultiAppearanceStore.shared.selection == .classic ? Color(red: 9 / 255, green: 50 / 255, blue: 143 / 255) : Color(red: 18 / 255, green: 43 / 255, blue: 90 / 255)
+    }
     /// The filled blue: the main button and a ticked box. White on it reads
     /// at 4.8:1.
-    static let blue = Color(red: 38 / 255, green: 105 / 255, blue: 237 / 255)
+    static var blue: Color {
+        MultiAppearanceStore.shared.selection == .classic ? Color(red: 38 / 255, green: 105 / 255, blue: 237 / 255) : Color(red: 37 / 255, green: 99 / 255, blue: 206 / 255)
+    }
     /// The light blue drawn on the dark: progress, the selection, links and
     /// a card's label icon. At least 6:1 on every surface above.
-    static let accent = Color(red: 96 / 255, green: 167 / 255, blue: 253 / 255)
+    static var accent: Color {
+        MultiAppearanceStore.shared.selection == .classic ? Color(red: 96 / 255, green: 167 / 255, blue: 253 / 255) : Color(red: 109 / 255, green: 167 / 255, blue: 249 / 255)
+    }
     /// Done, connected, granted.
     static let positive = Color(red: 76 / 255, green: 195 / 255, blue: 138 / 255)
     /// Something needs the user, or will soon.
@@ -51,11 +88,11 @@ enum Theme {
     // MARK: Shape
 
     /// Corner radius of a control: a field, a button, a row.
-    static let controlRadius: CGFloat = 12
+    static var controlRadius: CGFloat { MultiAppearanceStore.shared.selection == .classic ? 12 : 9 }
     /// Corner radius of a card.
-    static let cardRadius: CGFloat = 20
+    static var cardRadius: CGFloat { MultiAppearanceStore.shared.selection == .classic ? 20 : 12 }
     /// Corner radius of a popup.
-    static let popupRadius: CGFloat = 24
+    static var popupRadius: CGFloat { MultiAppearanceStore.shared.selection == .classic ? 24 : 16 }
 
     /// The widest a page's column grows, its padding included. A phone is
     /// narrower than this; a wider window, such as an open iPhone Duo (about
@@ -82,14 +119,42 @@ extension View {
 /// the top, where each page's logo tile and title sit, gone by the middle of
 /// a phone's screen. Still: nothing in it moves.
 struct AppBackground: View {
+    @AppStorage("multi.winter.snow") private var snow = true
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var scenePhase
     var body: some View {
         Theme.page
             .overlay(alignment: .top) {
-                EllipticalGradient(colors: [Theme.navy.opacity(0.4), Theme.navy.opacity(0)],
-                                   center: .top, startRadiusFraction: 0, endRadiusFraction: 1)
-                    .frame(height: 480)
+                if MultiAppearanceStore.shared.selection == .classic {
+                    EllipticalGradient(colors: [Theme.navy.opacity(0.4), Theme.navy.opacity(0)],
+                                       center: .top, startRadiusFraction: 0, endRadiusFraction: 1)
+                        .frame(height: 480)
+                }
+            }
+            .overlay {
+                if snow && MultiAppearanceStore.shared.selection == .graphite {
+                    TimelineView(.animation(minimumInterval: 1.0 / 20, paused: reduceMotion || scenePhase != .active)) { timeline in
+                        Canvas { context, size in
+                            let t = reduceMotion ? 0 : timeline.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 3600)
+                            for i in 0..<32 {
+                                let seed = Double(i + 1)
+                                let x = (seed * 0.61803398875).truncatingRemainder(dividingBy: 1)
+                                let y = (seed * 0.41421356237).truncatingRemainder(dividingBy: 1)
+                                let speed = 9 + Double(i % 5) * 4
+                                let px = CGFloat(x) * size.width + CGFloat(sin(t * 0.18 + seed)) * 9
+                                let py = (CGFloat(y) * size.height + CGFloat(t * speed)).truncatingRemainder(dividingBy: max(1, size.height))
+                                let r = CGFloat(0.8 + Double(i % 4) * 0.45)
+                                context.fill(Path(ellipseIn: CGRect(x: px, y: py, width: r * 2, height: r * 2)),
+                                             with: .color(.white.opacity(0.15 + Double(i % 4) * 0.06)))
+                            }
+                        }
+                    }
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+                }
             }
             .ignoresSafeArea()
+            .allowsHitTesting(false)
     }
 }
 
@@ -102,7 +167,7 @@ struct PanelCard<Content: View>: View {
     var body: some View {
         content()
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(20)
+            .padding(MultiAppearanceStore.shared.selection == .classic ? 20 : 14)
             .cardSurface(in: RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous))
     }
 }
@@ -117,7 +182,7 @@ private struct CardSurface<S: InsettableShape>: ViewModifier {
     func body(content: Content) -> some View {
         content
             .background(shape.fill(Theme.card.opacity(shown ? 1 : 0)))
-            .overlay(shape.strokeBorder(Theme.hairline.opacity(shown ? 1 : 0), lineWidth: 1))
+            .overlay(shape.strokeBorder(Theme.hairline.opacity(shown && MultiAppearanceStore.shared.selection == .classic ? 1 : 0), lineWidth: 1))
     }
 }
 
@@ -200,7 +265,7 @@ struct PopupCard<Content: View>: View {
 
     private var header: some View {
         HStack(spacing: 12) {
-            Image(systemName: systemImage)
+            SpatialIcon(symbol: systemImage)
                 .font(.title3)
                 .foregroundStyle(tint)
                 .frame(width: 28, height: 28)
@@ -275,7 +340,7 @@ struct PopupGroupCard<Content: View>: View {
 
     private var header: some View {
         HStack(spacing: 12) {
-            Image(systemName: systemImage)
+            SpatialIcon(symbol: systemImage)
                 .font(.title3)
                 .foregroundStyle(tint)
                 .frame(width: 28, height: 28)
@@ -299,7 +364,8 @@ private struct PopupCloseButton: View {
                 .foregroundStyle(.secondary)
                 .frame(width: 28, height: 28)
                 .background(Circle().fill(Theme.control))
-                .contentShape(Circle())
+                .frame(width: SpatialMotion.touchTarget, height: SpatialMotion.touchTarget)
+                .contentShape(Rectangle())
         }
         // The card plays the sound, which depends on whether it asks first.
         .buttonStyle(.plain)
@@ -350,6 +416,7 @@ private struct PopupStack<Item: Identifiable & Equatable, Card: View>: ViewModif
     var onBackdropTap: (() -> Void)?
     @ViewBuilder var card: (Item) -> Card
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     private var isPresented: Bool { !items.isEmpty }
 
     func body(content: Content) -> some View {
@@ -363,10 +430,10 @@ private struct PopupStack<Item: Identifiable & Equatable, Card: View>: ViewModif
                         // The first popup to open and the last to close zoom
                         // with the stack; the rest come and go inside it.
                         cards
-                            .transition(.popup)
+                            .transition(reduceMotion ? .identity : .opacity.combined(with: .scale(scale: 0.975)).animation(.easeOut(duration: 0.23).delay(0.05)))
                     }
                 }
-                .animation(.smooth(duration: 0.3), value: isPresented)
+                .animation(SpatialMotion.animation(reduceMotion, base: 0.22), value: isPresented)
             }
     }
 
@@ -377,7 +444,7 @@ private struct PopupStack<Item: Identifiable & Equatable, Card: View>: ViewModif
                 VStack(spacing: 16) {
                     ForEach(items) { item in
                         card(item)
-                            .transition(.popup)
+                            .transition(SpatialMotion.reveal(reduceMotion))
                     }
                 }
                 .padding(20)
@@ -388,7 +455,7 @@ private struct PopupStack<Item: Identifiable & Equatable, Card: View>: ViewModif
                         .contentShape(Rectangle())
                         .onTapGesture { onBackdropTap?() }
                 }
-                .animation(.smooth(duration: 0.35), value: items)
+                .animation(SpatialMotion.animation(reduceMotion), value: items)
             }
             .scrollBounceBehavior(.basedOnSize)
         }
@@ -731,6 +798,7 @@ private struct FieldBackground: ViewModifier {
         content
             .padding(.horizontal, 16)
             .padding(.vertical, 12)
+            .frame(minHeight: SpatialMotion.touchTarget)
             .background(shape.fill(Theme.control))
             .overlay(shape.strokeBorder(Theme.hairline, lineWidth: 1))
     }
@@ -809,7 +877,8 @@ private struct SecondaryButtonBody: View {
             .frame(minHeight: height)
             .background(shape.fill(Theme.control))
             .overlay(shape.strokeBorder(Theme.hairline, lineWidth: 1))
-            .contentShape(shape)
+            .frame(minWidth: SpatialMotion.touchTarget, minHeight: SpatialMotion.touchTarget)
+            .contentShape(Rectangle())
             .opacity(isEnabled ? 1 : 0.4)
             .modifier(PressFeedback(isPressed: configuration.isPressed))
     }
@@ -829,14 +898,20 @@ private struct SecondaryButtonBody: View {
 }
 
 /// A press: the button gives a little, then springs back without bouncing.
-private struct PressFeedback: ViewModifier {
+struct PressFeedback: ViewModifier {
     var isPressed: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var uses = 0
 
     func body(content: Content) -> some View {
         content
-            .scaleEffect(isPressed ? 0.98 : 1)
-            .opacity(isPressed ? 0.85 : 1)
-            .animation(.smooth(duration: 0.15), value: isPressed)
+            .scaleEffect(isPressed && !reduceMotion ? 0.98 : 1)
+            .opacity(isPressed ? 0.86 : 1)
+            .animation(reduceMotion ? nil : isPressed ? .easeOut(duration: 0.075) :
+                        SpatialMotion.animation(false, uses: uses, base: 0.18), value: isPressed)
+            .onChange(of: isPressed) { _, pressed in
+                if pressed { uses = min(8, uses + 1) }
+            }
     }
 }
 
@@ -863,17 +938,17 @@ extension AnyTransition {
 /// disturbing the ones shown.
 private struct CascadeItem: ViewModifier {
     let index: Int
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var shown = false
-
-    /// 50 ms apart, and nothing past the sixth waits longer than the sixth.
-    private var delay: Double { Double(min(index, 5)) * 0.05 }
 
     func body(content: Content) -> some View {
         content
-            .opacity(shown ? 1 : 0)
-            .offset(y: shown ? 0 : 8)
+            .opacity(shown || reduceMotion ? 1 : 0)
+            .offset(y: shown || reduceMotion ? 0 : 5)
             .onAppear {
-                withAnimation(.smooth(duration: 0.4).delay(delay)) {
+                let uses = SpatialMotion.record("entrance.\(min(index, 4))")
+                let delay = uses < 4 ? Double(min(index, 3)) * 0.025 : 0
+                withAnimation(SpatialMotion.animation(reduceMotion, uses: uses, base: 0.22)?.delay(delay)) {
                     shown = true
                 }
             }
@@ -883,5 +958,12 @@ private struct CascadeItem: ViewModifier {
 
 extension View {
     /// Give an object its place in the entrance cascade (0 appears first).
-    func cascadeItem(_ index: Int) -> some View { modifier(CascadeItem(index: index)) }
+    @ViewBuilder
+    func cascadeItem(_ index: Int) -> some View {
+        if MultiAppearanceStore.shared.selection == .classic {
+            modifier(CascadeItem(index: index))
+        } else {
+            self
+        }
+    }
 }

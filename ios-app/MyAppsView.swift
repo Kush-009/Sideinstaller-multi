@@ -77,23 +77,34 @@ struct MyAppsView: View {
 
     @State private var showSettings = false
     @State private var confirmRefresh = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var search = ""
+    @State private var expiringOnly = false
 
     var body: some View {
         NavigationStack {
             ScrollView {
                 VStack(spacing: 16) {
-                    header.cascadeItem(0)
-                    actions.cascadeItem(1)
-                    list
+                    if MultiAppearanceStore.shared.selection == .graphite {
+                        modernLibrary
+                    } else {
+                        header.cascadeItem(0)
+                        actions.cascadeItem(1)
+                        list
+                    }
                 }
-                .padding(20)
+                .padding(MultiAppearanceStore.shared.selection == .classic ? 20 : 16)
                 .pageColumn()
-                .animation(.smooth(duration: 0.35), value: manager.entries)
-                .animation(.smooth(duration: 0.3), value: manager.isWorking)
-                .animation(.smooth(duration: 0.35), value: manager.jobs)
-                .animation(.smooth(duration: 0.35), value: manager.refreshable)
+                .animation(SpatialMotion.animation(reduceMotion), value: manager.entries)
+                .animation(SpatialMotion.animation(reduceMotion), value: manager.isWorking)
+                .animation(SpatialMotion.animation(reduceMotion), value: manager.jobs)
+                .animation(SpatialMotion.animation(reduceMotion), value: manager.refreshable)
             }
+            .scrollDismissesKeyboard(.interactively)
+            .scrollBounceBehavior(.basedOnSize)
             .background(AppBackground())
+            .navigationTitle(MultiAppearanceStore.shared.selection == .graphite ? L("My apps") : "")
+            .navigationBarTitleDisplayMode(.inline)
             .toolbar { settingsToolbarItem(isPresented: $showSettings) }
             .sheet(isPresented: $showSettings) { SettingsView() }
             .onAppear { manager.autoLoadMine() }
@@ -111,6 +122,54 @@ struct MyAppsView: View {
         }
     }
 
+    private var modernLibrary: some View {
+        let mine = manager.mine
+        let expiring = mine.filter { [.expired, .critical].contains(ExpiryUrgency.of($0.current)) }
+        let visible = mine.filter { item in
+            (!expiringOnly || [.expired, .critical].contains(ExpiryUrgency.of(item.current))) &&
+            (search.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ||
+             item.app.name.localizedCaseInsensitiveContains(search.trimmingCharacters(in: .whitespacesAndNewlines)))
+        }
+        return VStack(alignment: .leading, spacing: 16) {
+            HStack(spacing: 0) {
+                MultiStat(value: manager.hasLoaded ? String(mine.count) : "—", title: "Installed", icon: "square.grid.2x2", color: Theme.accent)
+                Divider().frame(height: 34)
+                MultiStat(value: manager.hasLoaded ? String(expiring.count) : "—", title: "Needs refresh", icon: "clock", color: Theme.warning)
+                Divider().frame(height: 34)
+                MultiStat(value: String(manager.mineRefreshable.count), title: "Refreshable", icon: "arrow.clockwise", color: Theme.positive)
+            }
+            .padding(.vertical, 4)
+            .background(Theme.card, in: RoundedRectangle(cornerRadius: Theme.cardRadius))
+            actions
+            MultiSearchField(text: $search, placeholder: "Search your apps")
+            SpatialPillPicker(selection: $expiringOnly,
+                              options: [("All apps", false), ("Needs refresh", true)],
+                              accessibilityTitle: "Filter apps", motionKey: "apps.filter")
+            if !manager.hasLoaded && manager.isWorking && mine.isEmpty {
+                VStack(spacing: 0) {
+                    ForEach(0..<3) { index in
+                        SpatialSkeletonRow()
+                        if index < 2 { Divider().padding(.leading, 60) }
+                    }
+                }
+                .background(Theme.card, in: RoundedRectangle(cornerRadius: Theme.cardRadius))
+                .transition(reduceMotion ? .identity : .opacity)
+                .accessibilityLabel(L("Reading the device"))
+            } else if visible.isEmpty && manager.hasLoaded && !manager.isWorking {
+                if mine.isEmpty { emptyState }
+                else { Text("No matching apps").foregroundStyle(.secondary).frame(maxWidth: .infinity).padding() }
+            } else {
+                VStack(spacing: 0) {
+                    ForEach(Array(visible.enumerated()), id: \.element.id) { index, item in
+                        row(item)
+                        if index < visible.count - 1 { Divider().padding(.leading, 60) }
+                    }
+                }
+                .background(Theme.card, in: RoundedRectangle(cornerRadius: Theme.cardRadius))
+                .clipShape(RoundedRectangle(cornerRadius: Theme.cardRadius))
+            }
+        }
+    }
     // MARK: Header
 
     private var header: some View {
@@ -155,6 +214,10 @@ struct MyAppsView: View {
                 .buttonStyle(SecondaryButtonStyle(), sound: .tap)
                 .controlSize(.large)
             } else if manager.hasLoaded && !refreshable.isEmpty {
+                let layout = MultiAppearanceStore.shared.selection == .classic
+                    ? AnyLayout(VStackLayout(spacing: 8))
+                    : AnyLayout(HStackLayout(spacing: 8))
+                layout {
                 Button { confirmRefresh = true } label: {
                     HStack(spacing: 8) {
                         Image(systemName: "arrow.triangle.2.circlepath")
@@ -169,18 +232,21 @@ struct MyAppsView: View {
                 .buttonStyle(SecondaryButtonStyle(), sound: .tap)
                 .controlSize(.large)
                 .disabled(manager.isWorking)
+                }
             } else {
                 Button { manager.load() } label: { loadLabel(spinner: .white) }
                     .buttonStyle(PrimaryButtonStyle())
                     .disabled(manager.isWorking)
             }
             // How the last refresh went, once one has.
-            Text((manager.isRefreshing ? nil : manager.refreshSummary)
-                 ?? L("Apps on a free Apple ID last seven days. Refreshing one starts its seven days again."))
-                .font(.caption)
-                .foregroundStyle(Theme.muted)
-                .multilineTextAlignment(.center)
-                .fixedSize(horizontal: false, vertical: true)
+            if MultiAppearanceStore.shared.selection == .classic || manager.refreshSummary != nil {
+                Text((manager.isRefreshing ? nil : manager.refreshSummary)
+                     ?? L("Apps on a free Apple ID last seven days. Refreshing one starts its seven days again."))
+                    .font(.caption)
+                    .foregroundStyle(Theme.muted)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         }
     }
 
@@ -190,8 +256,7 @@ struct MyAppsView: View {
                 ProgressView().tint(spinner)
                 Text(L("Reading the device"))
             } else {
-                Image(systemName: manager.hasLoaded ? "arrow.clockwise" : "iphone.and.arrow.forward")
-                    .contentTransition(.symbolEffect(.replace))
+                SpatialIcon(symbol: manager.hasLoaded ? "arrow.clockwise" : "iphone.and.arrow.forward")
                 Text(manager.hasLoaded ? L("Reload") : L("Load apps"))
             }
         }
@@ -219,15 +284,19 @@ struct MyAppsView: View {
         let urgency = ExpiryUrgency.of(profile)
         let job = manager.jobs.first { $0.bundleID == status.id }
         let refreshable = manager.job(for: status.id) != nil
-        return PanelCard {
-            VStack(alignment: .leading, spacing: 8) {
+        let content = VStack(alignment: .leading, spacing: 8) {
                 HStack(spacing: 12) {
-                    AppIconTile(source: MyApps.source(of: status.id), side: 44)
+                    if status.id == Bundle.main.bundleIdentifier {
+                        Image("AppLogo").logoArt().frame(width: 44, height: 44).clipShape(RoundedRectangle(cornerRadius: 12))
+                    } else {
+                        AppIconTile(source: MyApps.source(of: status.id), side: 44)
+                    }
                     VStack(alignment: .leading, spacing: 4) {
                         HStack(alignment: .firstTextBaseline, spacing: 6) {
                             Text(status.app.name)
                                 .font(.subheadline.weight(.medium))
-                                .lineLimit(1)
+                                .lineLimit(2)
+                                .layoutPriority(1)
                             if let version = status.app.version, !version.isEmpty {
                                 Text(version)
                                     .font(.caption)
@@ -239,7 +308,7 @@ struct MyAppsView: View {
                             Image(systemName: urgency.symbol)
                             Text(ExpiryUrgency.text(for: profile))
                         }
-                        .font(.caption.weight(.medium))
+                        .font(.caption)
                         .foregroundStyle(urgency.color)
                     }
                     Spacer(minLength: 8)
@@ -256,6 +325,12 @@ struct MyAppsView: View {
                         .foregroundStyle(Theme.muted)
                         .fixedSize(horizontal: false, vertical: true)
                 }
+        }
+        return Group {
+            if MultiAppearanceStore.shared.selection == .graphite {
+                content.padding(.horizontal, 12).padding(.vertical, 11)
+            } else {
+                PanelCard { content }
             }
         }
     }

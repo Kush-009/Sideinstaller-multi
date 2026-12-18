@@ -9,6 +9,9 @@ struct ContentView: View {
     /// Observed so labels redraw when the language changes.
     @EnvironmentObject private var loc: Localizer
     @Environment(\.openURL) private var openURL
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var advancedUses = 0
+    @State private var completionHold = false
     @State private var showSettings = false
     /// The version log, opened from the update banner's "What's new".
     @State private var showReleaseNotes = false
@@ -35,7 +38,9 @@ struct ContentView: View {
         NavigationStack {
             ScrollView {
                 VStack(spacing: 16) {
-                    header.cascadeItem(0)
+                    if MultiAppearanceStore.shared.selection == .graphite {
+                        modernInstallHeader
+                    } else { header.cascadeItem(0) }
                     if updateChecker.showBanner {
                         updateBanner.transition(.cardAppear)
                     }
@@ -57,18 +62,17 @@ struct ContentView: View {
                         }
                     }
                     // The Install button, which grows into the run's progress.
-                    // Drawn over what follows, so the button below tucks in
-                    // under it.
+                    // Its outer surface stays in place as its contents grow
+                    // and contract.
                     installSurface
                         .cascadeItem(cascade(3))
                         .zIndex(1)
-                    // The progress outlives its run, so the button comes back
-                    // under it. The cascade handles its entrance (including
-                    // on a tab switch), so the transition only covers removal.
-                    if showProgress && !engine.isRunning {
-                        installButton
-                            .cascadeItem(cascade(4))
-                            .transition(.asymmetric(insertion: .identity, removal: .tuckUnder))
+                    // After completion, the same action surface returns to a
+                    // button. Preserve the last run as a separate read-only
+                    // summary, rather than dropping the result.
+                    if !showProgress && hasRunHistory {
+                        PanelCard { progressContent }
+                            .transition(reduceMotion ? .identity : .opacity)
                     }
                     // The build's version, and from iOS 27 (which pairs itself)
                     // the optional pairing-file import, folded away. Like the
@@ -82,22 +86,24 @@ struct ContentView: View {
                     // `InstallPopup`, which `RootView` lays over the app.
                     footer.cascadeItem(cascade(6))
                 }
-                .padding(20)
+                .padding(MultiAppearanceStore.shared.selection == .classic ? 20 : 16)
                 .pageColumn()
                 // One modifier per piece of state, so only its own card animates.
                 .animation(.smooth(duration: 0.35), value: updateChecker.showBanner)
                 .animation(.smooth(duration: 0.35), value: engine.vpnConnected)
                 .animation(.smooth(duration: 0.35), value: engine.wifiConnected)
                 // The surface's change of shape, and what it pushes along.
-                .animation(.smooth(duration: 0.45), value: showProgress)
-                .animation(.smooth(duration: 0.4), value: engine.finished)
+                .animation(SpatialMotion.animation(reduceMotion, base: 0.35), value: showProgress)
+                .animation(SpatialMotion.animation(reduceMotion), value: engine.finished)
                 .animation(.smooth(duration: 0.35), value: engine.deviceSummary)
                 .animation(.smooth(duration: 0.3), value: engine.isRunning)
                 .animation(.smooth(duration: 0.35), value: engine.importedPairingName)
-                .animation(.smooth(duration: 0.35), value: advancedExpanded)
+                .animation(SpatialMotion.animation(reduceMotion, uses: advancedUses), value: advancedExpanded)
                 .animation(.smooth(duration: 0.35), value: showsAdvanced)
             }
             .background(AppBackground())
+            .navigationTitle(MultiAppearanceStore.shared.selection == .graphite ? L("Install") : "")
+            .navigationBarTitleDisplayMode(.inline)
             .toolbar { settingsToolbarItem(isPresented: $showSettings) }
             .sheet(isPresented: $showSettings) { SettingsView() }
             .sheet(isPresented: $showReleaseNotes) { ReleaseNotesView() }
@@ -117,14 +123,26 @@ struct ContentView: View {
                 .ignoresSafeArea()
             }
             .scrollDismissesKeyboard(.interactively)
+            .scrollBounceBehavior(.basedOnSize)
+            .task(id: engine.isRunning) {
+                if engine.isRunning {
+                    completionHold = true
+                } else if completionHold {
+                    // Keep real success visible before returning the control.
+                    if engine.finished {
+                        try? await Task.sleep(for: .milliseconds(750))
+                    }
+                    guard !Task.isCancelled else { return }
+                    completionHold = false
+                }
+            }
         }
     }
 
     // MARK: Derived visibility
 
-    private var showProgress: Bool {
-        engine.isRunning || engine.overallProgress > 0 || engine.finished
-    }
+    private var showProgress: Bool { engine.isRunning || completionHold }
+    private var hasRunHistory: Bool { engine.overallProgress > 0 || engine.finished }
 
     /// True on an iPhone new enough to install but too old to pair itself.
     private var showsPairingCard: Bool {
@@ -163,13 +181,26 @@ struct ContentView: View {
     // MARK: Header
 
     private var header: some View {
-        BrandHeader(icon: "arrow.down.app", image: "AppLogo", title: "SideInstaller") {
+        BrandHeader(icon: "arrow.down.app", image: "AppLogo", title: "SideInstaller Multi") {
             statusDot
                 .transition(.opacity)
                 .id(statusDotID)
         }
     }
 
+    private var modernInstallHeader: some View {
+        HStack(spacing: 12) {
+            Image("AppLogo").logoArt()
+                .frame(width: 48, height: 48)
+                .clipShape(RoundedRectangle(cornerRadius: 11))
+            VStack(alignment: .leading, spacing: 4) {
+                Text("SideInstaller Multi").font(.headline)
+                statusDot
+            }
+            Spacer(minLength: 0)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
     /// A stable identity so the dot cross-fades when its meaning changes.
     private var statusDotID: String {
         engine.deviceSummary ?? (engine.vpnConnected ? "up" : "down")
@@ -193,7 +224,7 @@ struct ContentView: View {
 
     /// A quiet brand credit at the foot of the screen.
     private var footer: some View {
-        Text(L("an app by Frizzle"))
+        Text("Developed by Kush-009 · Based on SideInstaller by Frizzle")
             .font(.caption)
             .foregroundStyle(Theme.muted)
             .frame(maxWidth: .infinity)
@@ -497,7 +528,7 @@ struct ContentView: View {
                 progressContent
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(20)
-                    .transition(.surfaceSwap)
+                    .transition(reduceMotion ? .identity : .surfaceSwap)
             } else {
                 Button(action: startInstall) {
                     installLabel
@@ -507,7 +538,7 @@ struct ContentView: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(PressReportingButtonStyle(isPressed: $installPressed), sound: .press)
-                .transition(.surfaceSwap)
+                .transition(reduceMotion ? .identity : .surfaceSwap)
             }
         }
         .frame(maxWidth: .infinity)
@@ -521,11 +552,7 @@ struct ContentView: View {
         )
         .cardSurface(in: shape, shown: showProgress)
         // The press `PrimaryButtonStyle` draws, kept apart from the reshaping.
-        .animation(.smooth(duration: 0.15)) { surface in
-            surface
-                .scaleEffect(surfacePressed ? 0.98 : 1)
-                .opacity(surfacePressed ? 0.85 : 1)
-        }
+        .modifier(PressFeedback(isPressed: surfacePressed))
         .alert(L("Cancel the install?"), isPresented: $confirmingCancel) {
             Button(L("Yes"), role: .destructive) { engine.cancelOneClick() }
             Button(L("No"), role: .cancel) { }
@@ -548,16 +575,9 @@ struct ContentView: View {
         engine.runOneClick()
     }
 
-    /// The button under a run's progress once it has ended.
-    private var installButton: some View {
-        Button(action: startInstall) { installLabel }
-            .buttonStyle(PrimaryButtonStyle())
-    }
-
     private var installLabel: some View {
         HStack(spacing: 8) {
-            Image(systemName: engine.finished ? "arrow.clockwise" : "square.and.arrow.down")
-                .contentTransition(.symbolEffect(.replace))
+            SpatialIcon(symbol: engine.finished ? "arrow.clockwise" : "square.and.arrow.down")
             Text(engine.finished ? L("Reinstall") : L("Install %@", installTargetName))
         }
     }
@@ -707,7 +727,10 @@ struct ContentView: View {
     /// pairing-file import.
     private var advancedSection: some View {
         VStack(alignment: .leading, spacing: 16) {
-            Button { advancedExpanded.toggle() } label: {
+            Button {
+                advancedUses = SpatialMotion.record("install.advanced")
+                advancedExpanded.toggle()
+            } label: {
                 HStack(spacing: 8) {
                     sectionTitle(L("Advanced"), systemImage: "slider.horizontal.3")
                     Spacer(minLength: 4)
@@ -719,9 +742,11 @@ struct ContentView: View {
                     }
                     disclosureChevron(expanded: advancedExpanded)
                 }
+                .frame(minHeight: SpatialMotion.touchTarget)
                 .contentShape(Rectangle())
             }
-            .buttonStyle(.plain, sound: .tick)
+            .buttonStyle(SpatialPlainButtonStyle(), sound: .tick)
+            .onAppear { advancedUses = SpatialMotion.count("install.advanced") }
 
             if advancedExpanded {
                 VStack(alignment: .leading, spacing: 24) {
@@ -732,7 +757,7 @@ struct ContentView: View {
                         pairingFileOption
                     }
                 }
-                .transition(.opacity.combined(with: .offset(y: -6)))
+                .transition(SpatialMotion.reveal(reduceMotion))
             }
         }
         // No card behind it; inset to line up with the card contents above.

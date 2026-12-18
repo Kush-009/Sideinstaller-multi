@@ -2,6 +2,7 @@ import SwiftUI
 
 @main
 struct SideInstallerApp: App {
+    @Environment(\.scenePhase) private var scenePhase
     // The one engine, handed to every screen through the environment.
     @State private var engine = Engine.shared
     // Checks GitHub for a newer release and drives the update banner.
@@ -17,6 +18,7 @@ struct SideInstallerApp: App {
     @AppStorage("hasCompletedAccountSetup") private var hasCompletedAccountSetup = false
 
     init() {
+        AutoRenewalManager.shared.registerBackgroundTask()
         // A pairing code still up from a run that was killed means nothing now.
         PairingLiveActivity.shared.endLeftovers()
         PairingNotification.shared.reset()
@@ -38,6 +40,15 @@ struct SideInstallerApp: App {
                         .environmentObject(localizer)
                         .environmentObject(accounts)
                         .task { await updateChecker.check() }
+                        .task(id: scenePhase) {
+                            guard scenePhase == .active else { return }
+                            AutoRenewalManager.shared.scheduleIfNeeded()
+                            while !Task.isCancelled {
+                                AutoRenewalManager.shared.foregroundCheck()
+                                do { try await Task.sleep(for: .seconds(30)) }
+                                catch { break }
+                            }
+                        }
                         .transition(.opacity)
                 } else {
                     // The terms, the sideinstaller.net question and the Apple
@@ -55,6 +66,11 @@ struct SideInstallerApp: App {
             .animation(.smooth(duration: 0.5), value: hasCompletedAccountSetup)
             // Every switch in the app clicks on and off.
             .toggleStyle(SoundingToggleStyle())
+            .onChange(of: scenePhase) { _, phase in
+                UtilityLANServer.handleScenePhase(phase)
+                if phase == .background { AutoRenewalManager.shared.scheduleIfNeeded() }
+            }
+            .tint(Theme.accent)
             // Files opened in the app (share sheet, "Open with", other apps), as
             // an alternative to the document picker, and `sideinstaller://`
             // links, which ask before doing anything.

@@ -94,6 +94,9 @@ enum Loopback {
         if WireGuardServer.status().state == .taken, current(deviceIP: deviceIP) == .wireGuard {
             return wireGuardTakenMessage
         }
+        if RefreshRouting.noExternalVPNLaunch {
+            return "Loopback is not connected. Connect the approved local VPN before refreshing. SideInstaller will not open another VPN app."
+        }
         return L("Loopback isn't on. Turn it on in WireGuard, then try again.")
     }
 
@@ -188,7 +191,8 @@ final class WireGuardServer {
     @MainActor
     func update() {
         if UIApplication.shared.applicationState != .background
-            || Engine.shared.isRunning || KeepAlive.isHolding {
+            || Engine.shared.isRunning || SideloadedAppsManager.shared.isRefreshing
+            || AutoRenewalManager.shared.isRunning || KeepAlive.isHolding {
             start()
             return
         }
@@ -242,6 +246,7 @@ struct LoopbackSetup: View {
             VStack(alignment: .leading, spacing: 6) {
                 note(L("WireGuard works only while SideInstaller is open, and stops in Airplane Mode, so Mobile Data Mode can't use it."))
                 note(L("Still have LocalDevVPN? Connecting it works too."))
+                note("Native automatic renewal uses an already approved and connected local VPN. If the VPN is disconnected, it waits and tries at a later check without launching another app.")
             }
         }
         .task {

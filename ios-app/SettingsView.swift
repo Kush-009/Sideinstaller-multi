@@ -10,6 +10,7 @@ struct SettingsView: View {
     /// The saved Apple IDs the Account section manages.
     @EnvironmentObject private var accounts: AccountStore
     @Environment(\.dismiss) private var dismiss
+    @ObservedObject private var renewal = AutoRenewalManager.shared
 
     /// Owned here; a new instance just rescans the disk.
     @StateObject private var downloadsManager = DownloadsManager()
@@ -47,6 +48,8 @@ struct SettingsView: View {
     @State private var showReport = false
     /// Buttons, switches and messages make sounds; see `SoundEffects`.
     @AppStorage(SoundEffects.enabledKey) private var soundEffects = true
+    @State private var appearance = MultiAppearanceStore.shared
+    @AppStorage("multi.winter.snow") private var winterSnow = true
 
     private struct DeveloperModeNote {
         let text: String
@@ -56,16 +59,26 @@ struct SettingsView: View {
     var body: some View {
         NavigationStack {
             Form {
-                accountSection
+                if appearance.selection == .graphite {
+                    appearanceSection
+                    accountSection
+                } else {
+                    accountSection
+                    appearanceSection
+                }
                 languageSection
                 soundsSection
                 tunnelSection
+                renewalSection
                 developerModeSection
                 downloadsSection
                 anisetteSection
                 advancedSection
                 logSection
+                multiAboutSection
             }
+            .scrollContentBackground(appearance.selection == .classic ? .automatic : .hidden)
+            .background { if appearance.selection == .graphite { AppBackground() } }
             .sheet(item: $editorTarget) { AccountEditor(target: $0) }
             .sheet(isPresented: $showReport) { ReportProblemView() }
             // Attached to the Form, apart from the download alert below, so the
@@ -109,6 +122,61 @@ struct SettingsView: View {
                 Text(L("“%@” (%@) will be removed. You can download it again any time from the Install tab.",
                        item.fileName, item.sizeText))
             }
+        }
+    }
+
+    // MARK: Automatic renewal
+
+    private var renewalSection: some View {
+        Section {
+            Toggle("Automatic renewal", isOn: Binding(
+                get: { renewal.enabled }, set: { renewal.setEnabled($0) }))
+            if renewal.enabled {
+                Toggle("Result notifications", isOn: Binding(
+                    get: { renewal.notifications }, set: { renewal.setNotifications($0) }))
+                Button {
+                    renewal.checkNow()
+                } label: {
+                    if renewal.isRunning {
+                        HStack { ProgressView(); Text("Renewing apps…") }
+                    } else {
+                        Label("Check now", systemImage: "arrow.clockwise")
+                    }
+                }
+                .disabled(renewal.isRunning)
+                if let date = renewal.lastCheck {
+                    LabeledContent("Last checked") {
+                        Text(date.formatted(date: .abbreviated, time: .shortened))
+                    }
+                }
+            }
+            if !renewal.reports.isEmpty {
+                NavigationLink {
+                    List(renewal.reports) { report in
+                        Section {
+                            Text(report.summary).font(.subheadline.weight(.medium))
+                            ForEach(Array(report.details.enumerated()), id: \.offset) { _, detail in
+                                Text(detail).font(.footnote).foregroundStyle(.secondary)
+                            }
+                        } header: {
+                            Text(report.date.formatted(date: .abbreviated, time: .shortened))
+                        }
+                    }
+                    .navigationTitle("Renewal history")
+                    .navigationBarTitleDisplayMode(.inline)
+                } label: {
+                    Label("Renewal history", systemImage: "clock.arrow.circlepath")
+                }
+                if let report = renewal.reports.first {
+                    Text(report.summary).font(.caption).foregroundStyle(.secondary)
+                }
+            }
+        } header: {
+            Text("Automatic renewal")
+        } footer: {
+            Text(renewal.backgroundAvailable
+                 ? "Renews apps within three days of expiry using their saved signing accounts and IPAs. iOS decides when background processing runs. The local VPN must already be connected."
+                 : "Renews apps within three days of expiry while SideInstaller is open. Background processing isn't available in this signed build. The local VPN must already be connected.")
         }
     }
 
@@ -218,6 +286,63 @@ struct SettingsView: View {
         .contentShape(Rectangle())
     }
 
+    // MARK: Appearance and fork credits
+
+    private var appearanceSection: some View {
+        Section {
+            ForEach(MultiAppearance.allCases) { choice in
+                Button {
+                    appearance.selection = choice
+                } label: {
+                    HStack(spacing: 12) {
+                        HStack(spacing: 3) {
+                            RoundedRectangle(cornerRadius: 5)
+                                .fill(choice == .graphite ? Color(red: 23 / 255, green: 26 / 255, blue: 32 / 255) : Color(red: 13 / 255, green: 21 / 255, blue: 36 / 255))
+                            RoundedRectangle(cornerRadius: 5)
+                                .fill(choice == .graphite ? Color(red: 109 / 255, green: 167 / 255, blue: 249 / 255) : Color(red: 96 / 255, green: 167 / 255, blue: 253 / 255))
+                        }
+                        .frame(width: 42, height: 30)
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(choice.label).foregroundStyle(.primary)
+                            Text(choice == .graphite ? "Redesigned navigation and layouts" : "Original SideInstaller interface")
+                                .font(.caption).foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        if appearance.selection == choice {
+                            Image(systemName: "checkmark.circle.fill")
+                                .foregroundStyle(Theme.accent)
+                        }
+                    }
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(appearance.selection == choice ? .isSelected : [])
+            }
+            Toggle("Winter snowfall", isOn: $winterSnow)
+                .toggleStyle(SpatialToggleStyle())
+                .disabled(appearance.selection == .classic)
+        } header: {
+            Text("Appearance")
+        } footer: {
+            Text("Switch themes anytime. Your accounts, apps and settings stay unchanged.")
+        }
+    }
+
+    private var multiAboutSection: some View {
+        Section {
+            LabeledContent("App", value: "SideInstaller Multi")
+            LabeledContent("Fork developer", value: "Kush-009")
+            LabeledContent("Original developer", value: "Frizzle (FrizzleM)")
+            if let url = URL(string: "https://github.com/Kush-009/Sideinstaller-multi") {
+                Link("SideInstaller Multi source", destination: url)
+            }
+            if let url = URL(string: "https://github.com/FrizzleM/SideInstaller") {
+                Link("Original SideInstaller", destination: url)
+            }
+        } header: {
+            Text("About SideInstaller Multi")
+        }
+    }
+
     // MARK: Language
 
     /// App-wide language, applied immediately since every screen observes it.
@@ -238,6 +363,7 @@ struct SettingsView: View {
     private var soundsSection: some View {
         Section {
             Toggle(L("Sound effects"), isOn: $soundEffects)
+                .toggleStyle(SpatialToggleStyle())
         } header: {
             Text(L("Sounds"))
         }
