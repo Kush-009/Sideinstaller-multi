@@ -53,6 +53,30 @@ struct MyAppsTests {
                     verified: [first: "AAAAAAAAAA"], unavailable: [second]) == [third])
     }
 
+    @Test("A live signing session is reused only for the same account, team and revision")
+    func liveSessionRouting() {
+        func reusable(_ account: String?, _ team: String?, _ revision: Int?) -> Bool {
+            RefreshRouting.canReuseSession(sessionAppleID: account, sessionTeamID: team,
+                sessionRevision: revision, requestedAppleID: "user@example.org",
+                requestedTeamID: "ABCDEFGHIJ", currentRevision: 2)
+        }
+        #expect(reusable("USER@example.org", "ABCDEFGHIJ", 2))
+        #expect(!reusable("other@example.org", "ABCDEFGHIJ", 2))
+        #expect(!reusable("user@example.org", "ZYXWVUTSRQ", 2))
+        #expect(!reusable("user@example.org", "ABCDEFGHIJ", 1))
+        #expect(!reusable(nil, nil, nil))
+    }
+
+    @Test("Authentication rejection is distinct from a missing team match")
+    func authenticationFailure() {
+        let rejection = "Auth error -29004: possible environment mismatch"
+        #expect(RefreshRouting.isEnvironmentRefusal(rejection))
+        #expect(!RefreshRouting.isEnvironmentRefusal("timeout"))
+        #expect(RefreshRouting.accountFailure(team: "ABCDEFGHIJ", signInFailures: [rejection]).contains("sign-in failed"))
+        #expect(RefreshRouting.accountFailure(team: "ABCDEFGHIJ", signInFailures: [rejection]).contains(rejection))
+        #expect(RefreshRouting.accountFailure(team: "ABCDEFGHIJ", signInFailures: []).contains("No verified saved Apple account"))
+    }
+
     @Test("The installer itself is refreshed last")
     func selfLast() {
         let own = job("installer", team: "AAAAAAAAAA")
