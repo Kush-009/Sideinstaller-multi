@@ -381,6 +381,27 @@ enum RefreshRouting {
             + available.filter { verified[$0] == nil }
     }
 
+    /// A live session must belong to the exact account, verified team and current credentials.
+    static func canReuseSession(sessionAppleID: String?, sessionTeamID: String?,
+                                sessionRevision: Int?, requestedAppleID: String,
+                                requestedTeamID: String, currentRevision: Int) -> Bool {
+        !requestedAppleID.isEmpty && !requestedTeamID.isEmpty
+            && sessionAppleID?.caseInsensitiveCompare(requestedAppleID) == .orderedSame
+            && sessionTeamID == requestedTeamID && sessionRevision == currentRevision
+    }
+
+    static func isEnvironmentRefusal(_ error: String) -> Bool {
+        let message = error.lowercased()
+        return message.contains("-29004") || message.contains("environment mismatch")
+    }
+
+    static func accountFailure(team: String, signInFailures: [String]) -> String {
+        if signInFailures.isEmpty {
+            return "No verified saved Apple account matches signing team \(team)."
+        }
+        return (["Could not verify a saved Apple account for signing team \(team) because sign-in failed."] + signInFailures).joined(separator: " ")
+    }
+
     static func due(_ expiration: Date?, now: Date, withinDays: Int) -> Bool {
         guard let expiration else { return true }
         return expiration <= now.addingTimeInterval(Double(max(0, withinDays)) * 86_400)
@@ -707,7 +728,7 @@ final class SideloadedAppsManager: ObservableObject {
                                 if Task.isCancelled { break }
                                 guard let account = accounts.first(where: { $0.id == id }) else { continue }
                                 do {
-                                    try await engine.prepareRefresh(account: account)
+                                    try await engine.prepareRefresh(account: account, expectedTeamID: team)
                                     guard let actualTeam = engine.signingTeamID else {
                                         unavailable.insert(id)
                                         continue
@@ -722,13 +743,17 @@ final class SideloadedAppsManager: ObservableObject {
                                     let message = Self.text(for: error)
                                     signInFailures.append(message)
                                     engine.log("⛔️ Refresh account sign-in: \(message)")
+                                    if RefreshRouting.isEnvironmentRefusal(message) {
+                                        // Do not try other saved accounts against an explicitly rejected environment.
+                                        unavailable.formUnion(accounts.map(\.id))
+                                        break
+                                    }
                                 }
                             }
                         }
                         if Task.isCancelled { break }
                         guard currentID != nil, engine.signingTeamID == team else {
-                            let reason = "No verified saved Apple account matches signing team \(team)."
-                            jobs[index].state = .failed(([reason] + signInFailures).joined(separator: " "))
+                            jobs[index].state = .failed(RefreshRouting.accountFailure(team: team, signInFailures: signInFailures))
                             continue
                         }
                         do {

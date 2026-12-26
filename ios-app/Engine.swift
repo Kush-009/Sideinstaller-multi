@@ -532,6 +532,10 @@ final class Engine {
     /// Team ID of the signed-in account, parsed from the sign-in summary. Only
     /// apps signed by this team can be refreshed in place.
     private(set) var signingTeamID: String?
+    // Like Side by Side, reuse a live session only for the same account.
+    // The revision also invalidates a live session after a credential/team change.
+    @ObservationIgnored private var signingSessionAppleID: String?
+    @ObservationIgnored private var signingSessionAccountRevision: Int?
     var downloadedIPAPath: String?
     // Source, channel and picked version (nil: latest) the current download
     // corresponds to.
@@ -1175,6 +1179,8 @@ final class Engine {
             self.setMain {
                 self.signInStatus = "signed out"
                 self.signingTeamID = nil
+                self.signingSessionAppleID = nil
+                self.signingSessionAccountRevision = nil
             }
             self.log("Apple ID or its team changed — signed out of the previous sign-in.")
         }
@@ -1257,6 +1263,7 @@ final class Engine {
         }
         // Read once its turn has come, since the one ahead may have picked it.
         let team = AccountStore.shared.team(for: id)?.teamId
+        let accountRevision = AccountStore.shared.revision
 
         // Anisette servers go down often, so with Auto on try each one before
         // giving up. A server picked in Settings is the only one tried.
@@ -1285,6 +1292,8 @@ final class Engine {
                 }
                 anisetteSignedIn(ani)
                 signingTeamID = Self.teamID(inSummary: summary)
+                signingSessionAppleID = id
+                signingSessionAccountRevision = accountRevision
                 AccountStore.shared.signedIn(id, withTeam: signingTeamID)
                 signInStatus = "signed in (\(summary))"
                 if updatingChecklist { setStep(.signIn, .done) }
@@ -1327,8 +1336,14 @@ final class Engine {
                 // Bad credentials fail everywhere, and retrying risks a lockout.
                 if Self.isCredentialError(failure) {
                     signInStatus = "sign-in failed"
-                    log("Apple ID credentials rejected: \(failure)")
-                    throw EngineError.message(Self.credentialErrorMessage)
+                    log("Apple sign-in rejected: \(failure)")
+                    throw EngineError.message(Self.credentialErrorMessage(for: failure))
+                }
+                // Respect Apple's environment refusal rather than retrying the same login.
+                if RefreshRouting.isEnvironmentRefusal(failure) {
+                    signInStatus = "sign-in failed"
+                    log("Apple rejected the sign-in environment — stopping further attempts.")
+                    throw EngineError.message(failure)
                 }
                 // Not logged in through a server on Apple's Android library
                 // (-80046): nothing reached Apple, and the server isn't at fault.
@@ -1499,17 +1514,20 @@ final class Engine {
         anisetteServers.first { $0.address == address }?.name ?? address
     }
 
-    /// GrandSlam codes meaning the credentials themselves were rejected.
+    /// GrandSlam codes that stop sign-in rather than retrying other servers.
     private static let credentialErrorCodes = [
         "-20101",   // invalid username/password
-        "-20970",   // "Your account information was entered incorrectly." (no such Apple ID, since 2026-10-15; was -20101)
+        "-20970",   // "Your account information was entered incorrectly"; also occurs before the password is checked.
         "-22406",   // "Enter the correct password for this Apple Account."
     ]
 
     /// Shown when Apple rejects the credentials. Includes a rate-limit hint because
     /// Apple can also return -22406 for a correct password while throttling.
-    static var credentialErrorMessage: String {
-        L("Incorrect Apple ID or password. Check your Apple Account email and password, then try again.")
+    static func credentialErrorMessage(for raw: String) -> String {
+        if raw.contains("-20970") {
+            return L("Apple turned this sign-in down before checking the password (error -20970). Check that the Apple ID's email address has no typo. If it's right, the cause is most likely on Apple's side: a new password or more attempts won't help, and too many attempts can lock the account. Try again later.")
+        }
+        return L("Incorrect Apple ID or password. Check your Apple Account email and password, then try again.")
             + " " + L("If you're sure the password is right, Apple may be limiting sign-in attempts: wait a while before trying again.")
     }
 
@@ -3774,18 +3792,28 @@ final class Engine {
     /// Prepares for a refresh: checks iOS and credentials, opens the device link
     /// (which provides the UDID for signing), and signs in.
     @MainActor
-    func prepareRefresh(account: SavedAccount) async throws {
+    func prepareRefresh(account: SavedAccount, expectedTeamID: String) async throws {
         guard osSupported else {
             throw EngineError.message(L("iOS %@ isn't supported — SideInstaller needs iOS %@ or later.",
                                         osVersionText, Engine.minimumTunnelOSText))
         }
         // Switch only the refresh session, not the user's selected account.
-        await finishRefreshSession()
         guard AccountStore.shared.accounts.contains(where: { $0.id == account.id && $0.normalized == account.normalized }) else {
             throw EngineError.message("This saved Apple account is no longer available.")
         }
         try await ensurePairingConnection()
         try await MobileDataMode.shared.requireInternet(.signIn)
+        // A completed, authenticated install session may already belong to this
+        // exact account and team. Do not discard it and start another login.
+        if signSession != nil, RefreshRouting.canReuseSession(
+            sessionAppleID: signingSessionAppleID, sessionTeamID: signingTeamID,
+            sessionRevision: signingSessionAccountRevision,
+            requestedAppleID: account.normalized, requestedTeamID: expectedTeamID,
+            currentRevision: AccountStore.shared.revision) {
+            log("Refresh: reusing the verified signing account's live session.")
+            return
+        }
+        await finishRefreshSession()
         try await signIn(updatingChecklist: false, purpose: .refresh, account: account)
         guard signingTeamID != nil else {
             throw EngineError.message("The signing team could not be verified.")
@@ -3801,6 +3829,8 @@ final class Engine {
             self.signSession = nil
         }
         signingTeamID = nil
+        signingSessionAppleID = nil
+        signingSessionAccountRevision = nil
         signInStatus = "signed out"
     }
 

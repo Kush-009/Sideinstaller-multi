@@ -280,7 +280,11 @@ final class EntitlementsManager: ObservableObject {
                     throw EngineError.emailUnverified
                 }
                 if Engine.isCredentialError(failure) {
-                    throw EngineError.message(Engine.credentialErrorMessage)
+                    throw EngineError.message(Engine.credentialErrorMessage(for: failure))
+                }
+                // Explicit environment rejection is not a transient network error.
+                if RefreshRouting.isEnvironmentRefusal(failure) {
+                    throw EngineError.message(failure)
                 }
                 // Not logged in through an Android-ADI server (-80046).
                 if Engine.isAndroidADISkip(failure) {

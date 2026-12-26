@@ -725,6 +725,8 @@ let chineseStrings: [String: String] = [
     // MARK: - Engine failures
 
     "Two-factor verification was cancelled.": "双重认证验证已取消。",
+    "Apple turned this sign-in down before checking the password (error -20970). Check that the Apple ID's email address has no typo. If it's right, the cause is most likely on Apple's side: a new password or more attempts won't help, and too many attempts can lock the account. Try again later.":
+        "Apple 在检查密码之前就拒绝了这次登录（错误 -20970）。请检查 Apple ID 的电子邮件地址有没有输错。如果没有输错，原因很可能在 Apple 那边：更改密码或反复尝试都没有用，而且尝试次数过多可能会导致账户被锁定。请稍后再试。",
     "Incorrect Apple ID or password. Check your Apple Account email and password, then try again.":
         "Apple ID 或密码不正确。请检查你的 Apple 账户电子邮件和密码，然后重试。",
     "Apple ID sign-in failed on %@. Error: %@":

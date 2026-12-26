@@ -1208,8 +1208,12 @@ final class SideBySideManager: ObservableObject {
                 }
                 // Bad credentials fail everywhere, and retrying risks a lockout.
                 if Engine.isCredentialError(failure) {
-                    engine.log("Apple ID credentials rejected: \(failure)")
-                    throw EngineError.message(Engine.credentialErrorMessage)
+                    engine.log("Apple sign-in rejected: \(failure)")
+                    throw EngineError.message(Engine.credentialErrorMessage(for: failure))
+                }
+                // Explicit environment rejection is not a transient network error.
+                if RefreshRouting.isEnvironmentRefusal(failure) {
+                    throw EngineError.message(failure)
                 }
                 // Not logged in through an Android-ADI server (-80046).
                 if Engine.isAndroidADISkip(failure) {
