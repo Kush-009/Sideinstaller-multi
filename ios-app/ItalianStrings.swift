@@ -750,6 +750,8 @@ let italianStrings: [String: String] = [
 
     "Two-factor verification was cancelled.":
         "La verifica a due fattori è stata annullata.",
+    "Apple turned this sign-in down before checking the password (error -20970). Check that the Apple ID's email address has no typo. If it's right, the cause is most likely on Apple's side: a new password or more attempts won't help, and too many attempts can lock the account. Try again later.":
+        "Apple ha rifiutato questo accesso prima di controllare la password (errore -20970). Controlla che l'indirizzo email dell'Apple ID non contenga errori di battitura. Se è corretto, molto probabilmente la causa è dal lato di Apple: cambiare password o fare altri tentativi non serve, e troppi tentativi possono bloccare l'account. Riprova più tardi.",
     "Incorrect Apple ID or password. Check your Apple Account email and password, then try again.":
         "Apple ID o password non corretti. Controlla l'email e la password del tuo Apple Account e riprova.",
     "Apple ID sign-in failed on %@. Error: %@":

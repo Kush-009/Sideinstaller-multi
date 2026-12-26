@@ -1336,8 +1336,8 @@ final class Engine {
                 // Bad credentials fail everywhere, and retrying risks a lockout.
                 if Self.isCredentialError(failure) {
                     signInStatus = "sign-in failed"
-                    log("Apple ID credentials rejected: \(failure)")
-                    throw EngineError.message(Self.credentialErrorMessage)
+                    log("Apple sign-in rejected: \(failure)")
+                    throw EngineError.message(Self.credentialErrorMessage(for: failure))
                 }
                 // Respect Apple's environment refusal rather than retrying the same login.
                 if RefreshRouting.isEnvironmentRefusal(failure) {
@@ -1514,17 +1514,20 @@ final class Engine {
         anisetteServers.first { $0.address == address }?.name ?? address
     }
 
-    /// GrandSlam codes meaning the credentials themselves were rejected.
+    /// GrandSlam codes that stop sign-in rather than retrying other servers.
     private static let credentialErrorCodes = [
         "-20101",   // invalid username/password
-        "-20970",   // "Your account information was entered incorrectly." (no such Apple ID, since 2026-10-15; was -20101)
+        "-20970",   // "Your account information was entered incorrectly"; also occurs before the password is checked.
         "-22406",   // "Enter the correct password for this Apple Account."
     ]
 
     /// Shown when Apple rejects the credentials. Includes a rate-limit hint because
     /// Apple can also return -22406 for a correct password while throttling.
-    static var credentialErrorMessage: String {
-        L("Incorrect Apple ID or password. Check your Apple Account email and password, then try again.")
+    static func credentialErrorMessage(for raw: String) -> String {
+        if raw.contains("-20970") {
+            return L("Apple turned this sign-in down before checking the password (error -20970). Check that the Apple ID's email address has no typo. If it's right, the cause is most likely on Apple's side: a new password or more attempts won't help, and too many attempts can lock the account. Try again later.")
+        }
+        return L("Incorrect Apple ID or password. Check your Apple Account email and password, then try again.")
             + " " + L("If you're sure the password is right, Apple may be limiting sign-in attempts: wait a while before trying again.")
     }
 

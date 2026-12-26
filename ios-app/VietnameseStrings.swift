@@ -750,6 +750,8 @@ let vietnameseStrings: [String: String] = [
     // MARK: - Engine failures
 
     "Two-factor verification was cancelled.": "Đã hủy xác minh hai yếu tố.",
+    "Apple turned this sign-in down before checking the password (error -20970). Check that the Apple ID's email address has no typo. If it's right, the cause is most likely on Apple's side: a new password or more attempts won't help, and too many attempts can lock the account. Try again later.":
+        "Apple đã từ chối lần đăng nhập này trước khi kiểm tra mật khẩu (lỗi -20970). Hãy kiểm tra xem địa chỉ email của Apple ID có bị gõ sai không. Nếu địa chỉ đúng, nguyên nhân rất có thể nằm ở phía Apple: đổi mật khẩu hay thử thêm nhiều lần cũng không có tác dụng, và thử quá nhiều lần có thể khiến tài khoản bị khóa. Hãy thử lại sau.",
     "Incorrect Apple ID or password. Check your Apple Account email and password, then try again.":
         "Apple ID hoặc mật khẩu không đúng. Hãy kiểm tra lại email và mật khẩu Apple Account của bạn rồi thử lại.",
     "Apple ID sign-in failed on %@. Error: %@":
