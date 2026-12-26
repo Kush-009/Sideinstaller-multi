@@ -2,6 +2,23 @@
 
 All notable changes to SideInstaller are documented here.
 
+## SideInstaller Multi 1.7.0 (build 15)
+
+- Backported the provider defaults and compatibility grouping from
+  [SideInstaller 2.7.0](https://github.com/FrizzleM/SideInstaller/commit/6b5a152d753c774048d1c60efda92bf352ddc947):
+  iLoader is the initial default, failed Lill q moves behind available providers,
+  and the newer jkcoxson servers are a separate compatibility group.
+  Existing saved account and signing-team routing is retained.
+- Backported [upstream #265](https://github.com/FrizzleM/SideInstaller/pull/265):
+  an installation waiting for Apple verification is not cancelled just because
+  iOS takes away its background processing task.
+- Show a dedicated localized message on Apple's explicit environment refusal
+  (-29004), and stop further authentication attempts rather than repeatedly
+  creating replacement identities. No authentication bypass or new device
+  identity fabrication is added. Fresh sign-in remains subject to Apple acceptance.
+
+SideInstaller by FrizzleM: https://github.com/FrizzleM/SideInstaller.
+
 ## 2.5.0
 
 ### Changed

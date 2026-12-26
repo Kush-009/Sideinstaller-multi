@@ -39,6 +39,26 @@ pub const PHONE_CODE_REFUSED: &str =
 /// code to the trusted devices, and the code is asked for anyway.
 pub const DEVICE_CODE_UNCONFIRMED: &str = "Apple didn't confirm sending a code to your Apple devices. If one arrived, enter it; if not, try another way.";
 
+/// Identify the actual app on the password exchange. Upstream siBoot and
+/// SideInstaller added this app identification after Apple began rejecting
+/// unnamed requests. Keep the canonical project bundle ID and display name;
+/// no new device identity or retry policy is introduced here.
+fn password_exchange_headers(close: bool) -> HeaderMap {
+    let mut headers = HeaderMap::new();
+    headers.insert(
+        "X-Apple-I-Client-Bundle-Id",
+        HeaderValue::from_static("com.frizzle.sideinstaller"),
+    );
+    headers.insert(
+        "X-Apple-Client-App-Name",
+        HeaderValue::from_static("SideInstaller Multi"),
+    );
+    if close {
+        headers.insert("Connection", HeaderValue::from_static("close"));
+    }
+    headers
+}
+
 pub struct AppleAccount {
     pub email: String,
     pub spd: Option<plist::Dictionary>,
@@ -884,7 +904,7 @@ impl AppleAccount {
 
         let mut response = self
             .grandslam_client
-            .plist_request(&gs_service_url, &init_request(&cpd), None, true)
+            .plist_request(&gs_service_url, &init_request(&cpd), Some(password_exchange_headers(false)), true)
             .await
             .context("Failed to send initial login request")?;
 
@@ -904,7 +924,7 @@ impl AppleAccount {
                 .get_client_provided_data();
             response = self
                 .grandslam_client
-                .plist_request(&gs_service_url, &init_request(&cpd), None, true)
+                .plist_request(&gs_service_url, &init_request(&cpd), Some(password_exchange_headers(false)), true)
                 .await
                 .context("Failed to send initial login request after the anisette resync")?;
         }
@@ -971,12 +991,9 @@ impl AppleAccount {
 
         debug!("Sending proof login request");
 
-        let mut close_headers = HeaderMap::new();
-        close_headers.insert("Connection", HeaderValue::from_static("close"));
-
         let response2 = self
             .grandslam_client
-            .plist_request(&gs_service_url, &req2, Some(close_headers), true)
+            .plist_request(&gs_service_url, &req2, Some(password_exchange_headers(true)), true)
             .await
             .context("Failed to send proof login request")?
             .check_grandslam_error()
@@ -1589,5 +1606,24 @@ mod auth_page_tests {
         assert!(!AppleAccount::refuses_client(403, refused));
         assert!(!AppleAccount::refuses_client(401, ""));
         assert!(!AppleAccount::refuses_client(200, ""));
+    }
+}
+
+#[cfg(test)]
+mod password_exchange_header_tests {
+    use super::password_exchange_headers;
+
+    #[test]
+    fn init_and_proof_identify_the_fork_without_changing_credentials() {
+        for close in [false, true] {
+            let headers = password_exchange_headers(close);
+            assert_eq!(headers["x-apple-i-client-bundle-id"], "com.frizzle.sideinstaller");
+            assert_eq!(headers["x-apple-client-app-name"], "SideInstaller Multi");
+            assert_eq!(
+                headers.get("connection").map(|value| value.to_str().unwrap()),
+                close.then_some("close"),
+            );
+            assert_eq!(headers.len(), if close { 3 } else { 2 });
+        }
     }
 }
