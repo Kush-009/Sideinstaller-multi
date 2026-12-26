@@ -1343,7 +1343,8 @@ final class Engine {
                 if RefreshRouting.isEnvironmentRefusal(failure) {
                     signInStatus = "sign-in failed"
                     log("Apple rejected the sign-in environment — stopping further attempts.")
-                    throw EngineError.message(failure)
+                    log(failure)
+                    throw EngineError.message(Self.environmentRefusalMessage)
                 }
                 // Not logged in through a server on Apple's Android library
                 // (-80046): nothing reached Apple, and the server isn't at fault.
@@ -1531,6 +1532,11 @@ final class Engine {
             + " " + L("If you're sure the password is right, Apple may be limiting sign-in attempts: wait a while before trying again.")
     }
 
+    /// Explicit refusal is terminal: no additional identity or sign-in is attempted.
+    static var environmentRefusalMessage: String {
+        L("Apple refused this sign-in environment before checking your password (error -29004). Your password may be correct. Stop repeated sign-in attempts to avoid an account lockout.")
+    }
+
     /// What the user sees when Apple is throttling sign-ins.
     static var appleRateLimitMessage: String {
         L("Apple is temporarily limiting sign-ins for this Apple ID or network (HTTP 429). Trying other servers won't help, and every attempt can extend the wait, so leave it a while before signing in again.")
@@ -1615,7 +1621,7 @@ final class Engine {
     /// The error when Apple refused the sign-in token through `server` and no
     /// server of another kind is left.
     func appleTokenRefusalMessage(through server: String) -> String {
-        if AnisetteServer.library(of: server, in: anisetteServers) == .mac {
+        if AnisetteServer.library(of: server, in: anisetteServers).isMacOS {
             return L("Apple refused to finish signing in (error -80046), even through a Mac anisette server, the kind it still accepted. Try again later, or check for a SideInstaller update.")
         }
         return L("Apple refused to finish signing in through “%@” (error -80046). It now only accepts sign-ins through anisette servers on its macOS library: in Settings › Anisette Server, choose Auto or a Mac server such as “SideStore (New)”.",

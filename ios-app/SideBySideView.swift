@@ -1213,7 +1213,8 @@ final class SideBySideManager: ObservableObject {
                 }
                 // Explicit environment rejection is not a transient network error.
                 if RefreshRouting.isEnvironmentRefusal(failure) {
-                    throw EngineError.message(failure)
+                    engine.log(failure)
+                    throw EngineError.message(Engine.environmentRefusalMessage)
                 }
                 // Not logged in through an Android-ADI server (-80046).
                 if Engine.isAndroidADISkip(failure) {

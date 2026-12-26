@@ -661,6 +661,8 @@ let turkishStrings: [String: String] = [
     "Two-factor verification was cancelled.": "İki adımlı doğrulama iptal edildi.",
     "Apple turned this sign-in down before checking the password (error -20970). Check that the Apple ID's email address has no typo. If it's right, the cause is most likely on Apple's side: a new password or more attempts won't help, and too many attempts can lock the account. Try again later.":
         "Apple bu oturum açma isteğini parolayı kontrol etmeden reddetti (hata -20970). Apple kimliğinin e-posta adresinde yazım hatası olmadığını kontrol et. Adres doğruysa sorun büyük olasılıkla Apple tarafında: parolayı değiştirmek veya tekrar tekrar denemek işe yaramaz, çok fazla deneme de hesabı kilitleyebilir. Daha sonra yeniden dene.",
+    "Apple refused this sign-in environment before checking your password (error -29004). Your password may be correct. Stop repeated sign-in attempts to avoid an account lockout.":
+        "Apple, parolanı kontrol etmeden bu oturum açma ortamını reddetti (hata -29004). Parolan doğru olabilir. Hesabının kilitlenmesini önlemek için tekrar tekrar oturum açmayı deneme.",
     "Incorrect Apple ID or password. Check your Apple Account email and password, then try again.":
         "Yanlış Apple kimliği veya parola. Apple Hesabı e-posta ve parolanı kontrol et, sonra yeniden dene.",
     "Apple ID sign-in failed on %@. Error: %@": "%@ üzerinde Apple kimliği oturum açma başarısız. Hata: %@",

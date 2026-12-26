@@ -28,5 +28,6 @@ struct SignInFailureTests {
         let error = "Auth error -29004: possible environment mismatch"
         #expect(RefreshRouting.isEnvironmentRefusal(error))
         #expect(!Engine.isCredentialError(error))
+        #expect(Engine.environmentRefusalMessage.contains("-29004"))
     }
 }
